@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.8] - Unreleased
+
+### Fixed
+
+- Uploads work with Prusa's current camera API again. Prusa retired the old address, so every upload failed with 403 or 404. Thanks @sauer-m, @agreenbhm and @loewi1979.
+- Images over Prusa's 1 MB limit are now made smaller before uploading instead of failing with 413. The Home Assistant camera entity and timelapses keep the original image.
+
+### Changed
+
+- Uploads now run at most every 10 seconds, because Prusa accepts 6 per minute per camera. Lower `upload_interval` values still work but are treated as 10. The Home Assistant camera entity updates at the same interval.
+- The log now explains 403 and 422 errors.
+
 ## [1.3.7] - 2026-08-30
 
 ### Fixed

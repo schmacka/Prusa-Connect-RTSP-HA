@@ -43,7 +43,7 @@ cameras:
     rtsp_url: "rtsp://192.168.1.100:554/stream"
     token: "your-prusa-connect-token"
     fingerprint: "your-40-char-fingerprint"
-    upload_interval: 5
+    upload_interval: 10
     timelapse_enabled: false
 ```
 
