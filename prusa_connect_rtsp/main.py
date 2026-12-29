@@ -16,10 +16,14 @@ CONNECT_RETRY_DELAY = int(os.environ.get("CONNECT_RETRY_DELAY", "10"))
 TOKEN = os.environ.get("TOKEN", "YOUR_TOKEN_HERE")
 FINGERPRINT = os.environ.get("FINGERPRINT", "YOUR_FINGERPRINT_HERE")
 RTSP_URL = os.environ.get("RTSP_URL")
-PRUSA_URL = "https://webcam.connect.prusa3d.com/c/snapshot"
+PRUSA_URL = "https://camera-service.prusa3d.com/v1/snapshot"
+MAX_UPLOAD_BYTES = 1_000_000  # Prusa answers 413 above 1 MB
+MIN_UPLOAD_INTERVAL = 10  # Prusa allows 6 uploads per minute per camera
 
 # Upload frequency configuration (in seconds)
-UPLOAD_INTERVAL = int(os.environ.get("UPLOAD_INTERVAL", "5"))  # Default 5 seconds
+# Clamped here, not in the config.yaml schema: a stricter schema would stop the
+# add-on from starting for everyone who still has the old default of 5 saved.
+UPLOAD_INTERVAL = max(MIN_UPLOAD_INTERVAL, int(os.environ.get("UPLOAD_INTERVAL", "10")))
 
 # When uploads keep failing (e.g. printer offline in Prusa Connect, which rejects
 # snapshots until the printer reconnects), progressively slow down instead of
@@ -188,6 +192,26 @@ def capture_frame_from_camera():
         if cap is not None:
             cap.release()
 
+def shrink_to_upload_limit(frame, image_bytes):
+    """
+    Re-encodes a frame until its JPEG fits Prusa's upload limit
+
+    Args:
+        frame: OpenCV frame
+        image_bytes: The frame's JPEG bytes, returned unchanged if they already fit
+
+    Returns:
+        bytes: JPEG image bytes, at most MAX_UPLOAD_BYTES long
+    """
+    scale = min(1, 1920 / frame.shape[1])
+    while len(image_bytes) > MAX_UPLOAD_BYTES:
+        if scale < 1:
+            frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        _, jpeg = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        image_bytes = jpeg.tobytes()
+        scale = 0.75
+    return image_bytes
+
 def send_frame_to_prusa(image_bytes):
     """
     Sends frame to PrusaConnect using new HTTP session for each frame
@@ -210,7 +234,8 @@ def send_frame_to_prusa(image_bytes):
 
         # Prepare headers with Content-Length
         headers = {
-            "content-type": "image/jpg",
+            "content-type": "image/jpeg",
+            "user-agent": "Prusa-Connect-RTSP-HA",
             "content-length": str(content_length),
             "fingerprint": fingerprint_header,
             "token": TOKEN,
@@ -417,6 +442,7 @@ try:
                 print(f"⚠️ MQTT publish failed: {e}")
 
         # Send frame using new HTTP session
+        image_bytes = shrink_to_upload_limit(frame, image_bytes)
         success, status_code, response_text = send_frame_to_prusa(image_bytes)
 
         frame_count += 1
@@ -435,12 +461,17 @@ try:
             # Only log the detailed error while we're not yet in steady backoff,
             # so a persistently offline printer doesn't flood the log every tick.
             if not backoff_active:
-                if success and status_code == 429:
-                    print(f"⚠️ Rate limit exceeded! Increase UPLOAD_INTERVAL (current: {UPLOAD_INTERVAL}s)")
+                if success and status_code in (429, 503):
+                    print(f"⚠️ Rate limited (HTTP {status_code})! Increase upload_interval (current: {UPLOAD_INTERVAL}s)")
                 else:
                     print(f"⚠️ Upload error #{frame_count}: {status_code} - {response_text}")
                     if status_code == 401:
                         print("💡 Check if token and fingerprint are correct")
+                    elif status_code == 403:
+                        print("💡 Token unknown or expired, or fingerprint changed. A new token must be used "
+                              "within 15 minutes; otherwise add the camera again in Prusa Connect")
+                    elif status_code == 422:
+                        print("💡 Token must be exactly 20 characters, fingerprint 16 to 64")
                     elif status_code == 400:
                         print("💡 Check data format - possible Content-Length issue")
                     elif not success:
@@ -455,7 +486,7 @@ try:
                 )
                 if not backoff_active:
                     backoff_active = True
-                    print(f"⏸️ Prusa Connect keeps rejecting frames (printer offline?). "
+                    print(f"⏸️ Prusa Connect keeps rejecting frames (wrong token, or printer offline?). "
                           f"Backing off to up to {OFFLINE_BACKOFF_MAX}s between attempts until it recovers.")
             else:
                 sleep_time = UPLOAD_INTERVAL

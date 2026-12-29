@@ -1,5 +1,5 @@
 name: "Prusa Connect RTSP Camera"
-version: "1.3.7"
+version: "1.3.8"
 slug: "prusa_connect_rtsp"
 description: "Stream RTSP cameras to Prusa Connect for 3D printer monitoring"
 image: "ghcr.io/schmacka/rtsp-to-prusa-ha-{arch}"
@@ -19,7 +19,7 @@ options:
     - name: "Printer 1"
       rtsp_url: ""
       token: ""
-      upload_interval: 5
+      upload_interval: 10
       timelapse_enabled: false
       timelapse_save_interval: 30
       timelapse_fps: 24

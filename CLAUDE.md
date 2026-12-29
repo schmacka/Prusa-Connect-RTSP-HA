@@ -51,7 +51,7 @@ The `config.yaml` must define:
 - `prusa_token`: Prusa Connect authentication token (password type)
 - `printer_fingerprint`: Unique printer identifier (string)
 - `rtsp_url`: Camera stream URL with optional embedded credentials (url type)
-- `upload_interval`: Seconds between frame uploads (int, default: 5)
+- `upload_interval`: Seconds between frame uploads (int, default: 10; `main.py` raises lower values to 10)
 - `timelapse_enabled`: Enable timelapse generation (bool, default: true)
 - Additional settings from base application as needed
 
